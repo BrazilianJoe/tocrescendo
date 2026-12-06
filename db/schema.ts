@@ -1,4 +1,5 @@
 import { relations } from "drizzle-orm";
+import type { PostContent } from "@/lib/post-content";
 import {
   index,
   jsonb,
@@ -32,7 +33,7 @@ export const posts = pgTable(
     summary: text("summary").notNull().default(""),
     seoTitle: text("seo_title"),
     seoDescription: text("seo_description"),
-    content: jsonb("content").notNull().$type<Record<string, unknown>>(),
+    content: jsonb("content").notNull().$type<PostContent>(),
     coverAvifUrl: text("cover_avif_url"),
     coverWebpUrl: text("cover_webp_url"),
     coverAlt: text("cover_alt").notNull().default(""),

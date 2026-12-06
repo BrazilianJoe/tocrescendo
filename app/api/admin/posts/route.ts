@@ -4,11 +4,14 @@ import { z } from "zod";
 import { db } from "@/db";
 import { posts } from "@/db/schema";
 import { emptyDoc } from "@/lib/empty-doc";
+import {
+  InvalidPostContentError,
+  normalizePostContent,
+  type PostContent,
+} from "@/lib/post-content";
 import { ensureUniqueSlug, listAllPosts } from "@/lib/posts";
 import { requireAdmin } from "@/lib/require-admin";
 import { isAllowedCoverUrl, sanitizeImageSrc } from "@/lib/safe-url";
-
-const MAX_CONTENT_CHARS = 500_000;
 
 const coverSchema = z.object({
   coverAvifUrl: z.string().nullable().optional(),
@@ -31,11 +34,18 @@ function normalizeCoverUrl(raw: string | null | undefined): string | null {
   return sanitizeImageSrc(raw);
 }
 
-function contentTooLarge(content: unknown): boolean {
+function takeContent(
+  content: unknown | undefined,
+): { content: PostContent } | { error: Response } {
   try {
-    return JSON.stringify(content).length > MAX_CONTENT_CHARS;
-  } catch {
-    return true;
+    return { content: normalizePostContent(content) };
+  } catch (error) {
+    if (error instanceof InvalidPostContentError) {
+      return {
+        error: NextResponse.json({ error: error.message }, { status: 400 }),
+      };
+    }
+    throw error;
   }
 }
 
@@ -78,9 +88,11 @@ export async function POST(request: Request) {
     coverAlt = "",
   } = parsed.data;
 
-  if (contentTooLarge(content) || invalidCover(coverAvifUrl, coverWebpUrl)) {
+  if (invalidCover(coverAvifUrl, coverWebpUrl)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
+  const taken = takeContent(content);
+  if ("error" in taken) return taken.error;
 
   const slug = await ensureUniqueSlug(slugInput?.trim() || title);
   const now = new Date();
@@ -91,7 +103,7 @@ export async function POST(request: Request) {
       title,
       summary,
       slug,
-      content: content as Record<string, unknown>,
+      content: taken.content,
       coverAvifUrl: normalizeCoverUrl(coverAvifUrl),
       coverWebpUrl: normalizeCoverUrl(coverWebpUrl),
       coverAlt,
@@ -132,10 +144,7 @@ export async function PATCH(request: Request) {
     coverAlt,
   } = parsed.data;
 
-  if (
-    (content !== undefined && contentTooLarge(content)) ||
-    invalidCover(coverAvifUrl, coverWebpUrl)
-  ) {
+  if (invalidCover(coverAvifUrl, coverWebpUrl)) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
 
@@ -148,6 +157,10 @@ export async function PATCH(request: Request) {
   if (!existing) {
     return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
   }
+
+  const taken =
+    content === undefined ? { content: existing.content } : takeContent(content);
+  if ("error" in taken) return taken.error;
 
   const slug = slugInput
     ? await ensureUniqueSlug(slugInput, id)
@@ -166,8 +179,7 @@ export async function PATCH(request: Request) {
     .set({
       title,
       summary: summary ?? existing.summary,
-      content:
-        (content as Record<string, unknown> | undefined) ?? existing.content,
+      content: taken.content,
       coverAvifUrl:
         coverAvifUrl === undefined
           ? existing.coverAvifUrl
