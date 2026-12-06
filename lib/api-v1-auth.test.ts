@@ -7,7 +7,6 @@ const routeMocks = vi.hoisted(() => ({
   getAuthorId: vi.fn(),
   list: vi.fn(),
   publishDue: vi.fn(),
-  revalidate: vi.fn(),
 }));
 
 vi.mock("@/lib/api-v1-posts", () => ({
@@ -19,10 +18,6 @@ vi.mock("@/lib/api-v1-posts", () => ({
   drizzleApiV1PostStore: { list: routeMocks.list },
   getApiV1AuthorId: routeMocks.getAuthorId,
   publishDueApiV1Posts: routeMocks.publishDue,
-}));
-
-vi.mock("@/lib/revalidate-posts", () => ({
-  revalidatePostPages: routeMocks.revalidate,
 }));
 
 import { GET, POST } from "@/app/api/v1/posts/route";
@@ -120,7 +115,6 @@ describe("autenticação da API v1", () => {
     const response = await cron(request("Bearer cron-secret-for-tests"));
     expect(await response.json()).toEqual({ published: 1 });
     expect(routeMocks.publishDue).toHaveBeenCalledOnce();
-    expect(routeMocks.revalidate).toHaveBeenCalledWith({ slug: "agendado" });
   });
 
   it("limita o corpo multipart de uploads sem Content-Length", async () => {

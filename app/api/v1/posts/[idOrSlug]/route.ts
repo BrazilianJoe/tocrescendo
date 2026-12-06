@@ -7,8 +7,6 @@ import {
   updateApiV1Post,
   updateApiV1PostSchema,
 } from "@/lib/api-v1-posts";
-import { revalidatePostPages } from "@/lib/revalidate-posts";
-
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ idOrSlug: string }> };
@@ -52,11 +50,7 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!current) {
       return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
     }
-    const { post: existing } = current;
     const post = await updateApiV1Post(current, parsed.data);
-    if (existing.status === "PUBLISHED" || post.status === "PUBLISHED") {
-      revalidatePostPages(post, existing.slug);
-    }
     return NextResponse.json(post);
   } catch (error) {
     if (error instanceof ApiV1InputError) {
@@ -88,6 +82,5 @@ export async function DELETE(request: Request, { params }: Params) {
   if (!deleted) {
     return NextResponse.json({ error: "Não encontrado" }, { status: 404 });
   }
-  if (deleted.status === "PUBLISHED") revalidatePostPages(deleted);
   return NextResponse.json({ ok: true });
 }

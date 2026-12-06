@@ -9,8 +9,6 @@ import {
   getApiV1AuthorId,
   isApiV1PostConflict,
 } from "@/lib/api-v1-posts";
-import { revalidatePostPages } from "@/lib/revalidate-posts";
-
 export const runtime = "nodejs";
 
 const listSchema = z.object({
@@ -90,7 +88,6 @@ export async function POST(request: Request) {
       );
     }
     const post = await createApiV1Post(parsed.data, authorId);
-    if (post.status === "PUBLISHED") revalidatePostPages(post);
     return NextResponse.json(post, { status: 201 });
   } catch (error) {
     if (error instanceof ApiV1InputError) {

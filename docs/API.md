@@ -51,7 +51,7 @@ No `POST`, `title` é obrigatório. Os demais campos são opcionais:
 
 Um `POST` sem `status` sempre cria rascunho. Para publicar um rascunho imediatamente, envie `status: "PUBLISHED"` e omita `publishedAt`. Para agendar, mantenha `status: "DRAFT"` e envie um `publishedAt` futuro. Para cancelar um agendamento, envie `publishedAt: null` enquanto o post estiver em `DRAFT`. O status `PUBLISHED` aceita somente datas presentes ou passadas. Se um `PATCH` receber `409` por uma alteração concorrente, consulte o post novamente antes de atualizar.
 
-Quando um post publicado é criado, alterado, excluído ou promovido pelo cron, `/blog`, a página do post e `/sitemap.xml` são revalidados. A listagem pública e o sitemap também exigem `PUBLISHED` e uma data de publicação que não esteja no futuro.
+A listagem pública, a página do artigo e o sitemap leem o banco em toda requisição (`force-dynamic`). Eles só incluem posts `PUBLISHED` cuja data de publicação não está no futuro.
 
 ## Exemplos cURL
 
