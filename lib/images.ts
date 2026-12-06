@@ -4,7 +4,8 @@ import path from "node:path";
 import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 
-const MAX_BYTES = 8 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_UPLOAD_BYTES = MAX_IMAGE_BYTES + 256 * 1024;
 const MAX_DIMENSION = 1600;
 const MAX_INPUT_PIXELS = 25_000_000;
 
@@ -18,8 +19,33 @@ const IMAGE_FORMATS: Readonly<Record<string, string>> = {
 
 export class InvalidImageError extends Error {}
 
+export class ImageTooLargeError extends InvalidImageError {
+  constructor() {
+    super("Imagem maior que 4 MiB");
+  }
+}
+
 export function isAllowedImageType(type: string): boolean {
   return Object.hasOwn(IMAGE_FORMATS, type);
+}
+
+export function assertUploadableImage(file: { size: number; type: string }): void {
+  if (!file.size || !isAllowedImageType(file.type)) {
+    throw new InvalidImageError("Envie uma imagem válida");
+  }
+  if (file.size > MAX_IMAGE_BYTES) throw new ImageTooLargeError();
+}
+
+export function publicImageError(
+  error: unknown,
+): { status: number; message: string } | null {
+  if (error instanceof ImageTooLargeError) {
+    return { status: 413, message: error.message };
+  }
+  if (error instanceof InvalidImageError) {
+    return { status: 400, message: error.message };
+  }
+  return null;
 }
 
 export type OptimizedImageUrls = {
@@ -43,7 +69,6 @@ async function storeBinary(
     return blob.url;
   }
 
-  // Local/dev fallback when Blob token is missing
   const publicDir = path.join(process.cwd(), "public", "uploads");
   await mkdir(publicDir, { recursive: true });
   const filename = key.split("/").pop()!;
@@ -81,11 +106,9 @@ async function encodeImage(input: Buffer, declaredType: string | undefined) {
 
 export async function optimizeAndStoreImage(
   input: Buffer,
-  declaredType?: string,
+  declaredType: string,
 ): Promise<OptimizedImageUrls> {
-  if (input.byteLength > MAX_BYTES) {
-    throw new InvalidImageError("Imagem maior que 8 MB");
-  }
+  if (input.byteLength > MAX_IMAGE_BYTES) throw new ImageTooLargeError();
   const [avif, webp] = await encodeImage(input, declaredType);
   const id = randomUUID();
   const [avifUpload, webpUpload] = await Promise.allSettled([

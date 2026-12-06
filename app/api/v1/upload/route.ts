@@ -3,24 +3,26 @@ import { db } from "@/db";
 import { media } from "@/db/schema";
 import { isApiV1Authorized } from "@/lib/api-v1-auth";
 import { getApiV1AuthorId } from "@/lib/api-v1-posts";
-import { InvalidImageError, isAllowedImageType, optimizeAndStoreImage } from "@/lib/images";
+import {
+  MAX_IMAGE_UPLOAD_BYTES,
+  assertUploadableImage,
+  optimizeAndStoreImage,
+  publicImageError,
+} from "@/lib/images";
 
 export const runtime = "nodejs";
-
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
-const MAX_MULTIPART_BYTES = MAX_FILE_BYTES + 256 * 1024;
 
 class UploadTooLargeError extends Error {}
 
 async function readMultipart(request: Request, contentType: string): Promise<FormData> {
-  if (Number(request.headers.get("content-length")) > MAX_MULTIPART_BYTES) {
+  if (Number(request.headers.get("content-length")) > MAX_IMAGE_UPLOAD_BYTES) {
     throw new UploadTooLargeError();
   }
   let size = 0;
   const body = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       size += chunk.byteLength;
-      if (size > MAX_MULTIPART_BYTES) throw new UploadTooLargeError();
+      if (size > MAX_IMAGE_UPLOAD_BYTES) throw new UploadTooLargeError();
       controller.enqueue(chunk);
     },
   }));
@@ -48,14 +50,12 @@ export async function POST(request: Request) {
   }
   const file = form.get("file");
   const alt = form.get("alt");
-  if (!(file instanceof File) || !file.size || !isAllowedImageType(file.type)) {
+  if (!(file instanceof File)) {
     return NextResponse.json({ error: "Envie uma imagem válida" }, { status: 400 });
-  }
-  if (file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: "Imagem maior que 4 MiB" }, { status: 413 });
   }
 
   try {
+    assertUploadableImage(file);
     const authorId = await getApiV1AuthorId();
     if (!authorId || (process.env.VERCEL === "1" && !process.env.BLOB_READ_WRITE_TOKEN)) {
       return NextResponse.json(
@@ -89,8 +89,12 @@ export async function POST(request: Request) {
       height: optimized.height,
     });
   } catch (error) {
-    if (error instanceof InvalidImageError) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    const imageError = publicImageError(error);
+    if (imageError) {
+      return NextResponse.json(
+        { error: imageError.message },
+        { status: imageError.status },
+      );
     }
     return NextResponse.json({ error: "Falha no upload" }, { status: 500 });
   }
