@@ -1,21 +1,16 @@
-import { getSchema } from "@tiptap/core";
 import { and, desc, eq, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { posts, users, type Post } from "@/db/schema";
-import { emptyDoc } from "@/lib/empty-doc";
 import {
-  isTiptapDocument,
-  markdownToTiptap,
-  type TiptapDocument,
-} from "@/lib/markdown-to-tiptap";
+  InvalidPostContentError,
+  normalizePostContent,
+  type PostContent,
+} from "@/lib/post-content";
 import { ensureUniqueSlug } from "@/lib/posts";
 import { isAllowedCoverUrl, sanitizeImageSrc } from "@/lib/safe-url";
-import { getTiptapExtensions } from "@/lib/tiptap-extensions";
 
-const MAX_CONTENT_CHARS = 500_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const tiptapSchema = getSchema(getTiptapExtensions());
 
 const coverSchema = z.object({
   coverAvifUrl: z.string().nullable().optional(),
@@ -61,7 +56,7 @@ type PostValues = {
   slug: string;
   title: string;
   summary: string;
-  content: Record<string, unknown>;
+  content: PostContent;
   coverAvifUrl: string | null;
   coverWebpUrl: string | null;
   coverAlt: string;
@@ -153,30 +148,15 @@ export function isApiV1PostConflict(error: unknown): boolean {
   );
 }
 
-function jsonSize(value: unknown): number {
+function normalizeContent(value: unknown | undefined): PostContent {
   try {
-    return JSON.stringify(value).length;
-  } catch {
-    return Number.POSITIVE_INFINITY;
+    return normalizePostContent(value);
+  } catch (error) {
+    if (error instanceof InvalidPostContentError) {
+      throw new ApiV1InputError(error.message);
+    }
+    throw error;
   }
-}
-
-function normalizeContent(value: unknown | undefined): TiptapDocument {
-  if (typeof value === "string" && value.length > MAX_CONTENT_CHARS) {
-    throw new ApiV1InputError("Conteúdo maior que 500.000 caracteres");
-  }
-  const content = typeof value === "string"
-    ? markdownToTiptap(value)
-    : value === undefined ? emptyDoc : value;
-  if (!isTiptapDocument(content) || jsonSize(content) > MAX_CONTENT_CHARS) {
-    throw new ApiV1InputError("Conteúdo TipTap inválido ou grande demais");
-  }
-  try {
-    tiptapSchema.nodeFromJSON(content).check();
-  } catch {
-    throw new ApiV1InputError("Conteúdo TipTap inválido");
-  }
-  return content;
 }
 
 function normalizeCoverUrl(value: string | null | undefined): string | null {
@@ -274,7 +254,7 @@ export async function createApiV1Post(
   return store.create({
     title: input.title,
     summary: input.summary ?? "",
-    content: normalizeContent(input.content) as Record<string, unknown>,
+    content: normalizeContent(input.content),
     coverAvifUrl: normalizeCoverUrl(input.coverAvifUrl),
     coverWebpUrl: normalizeCoverUrl(input.coverWebpUrl),
     coverAlt: input.coverAlt ?? "",
@@ -316,7 +296,7 @@ export async function updateApiV1Post(
     content:
       input.content === undefined
         ? existing.content
-        : (normalizeContent(input.content) as Record<string, unknown>),
+        : normalizeContent(input.content),
     coverAvifUrl:
       input.coverAvifUrl === undefined
         ? existing.coverAvifUrl
