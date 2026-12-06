@@ -1,18 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { media } from "@/db/schema";
-import { optimizeAndStoreImage } from "@/lib/images";
+import {
+  assertUploadableImage,
+  optimizeAndStoreImage,
+  publicImageError,
+} from "@/lib/images";
 import { requireAdmin } from "@/lib/require-admin";
 
 export const runtime = "nodejs";
-
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-]);
 
 export async function POST(request: Request) {
   const session = await requireAdmin();
@@ -25,23 +21,15 @@ export async function POST(request: Request) {
   const alt = String(form.get("alt") ?? "").slice(0, 200);
 
   if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Arquivo obrigatório" }, { status: 400 });
-  }
-
-  if (!ALLOWED_TYPES.has(file.type)) {
-    return NextResponse.json({ error: "Envie uma imagem" }, { status: 400 });
-  }
-
-  if (file.size > 8 * 1024 * 1024) {
-    return NextResponse.json(
-      { error: "Imagem maior que 8 MB" },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Envie uma imagem válida" }, { status: 400 });
   }
 
   try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const optimized = await optimizeAndStoreImage(buffer);
+    assertUploadableImage(file);
+    const optimized = await optimizeAndStoreImage(
+      Buffer.from(await file.arrayBuffer()),
+      file.type,
+    );
 
     const [row] = await db
       .insert(media)
@@ -64,8 +52,14 @@ export async function POST(request: Request) {
       width: optimized.width,
       height: optimized.height,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Falha no upload";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch (error) {
+    const imageError = publicImageError(error);
+    if (imageError) {
+      return NextResponse.json(
+        { error: imageError.message },
+        { status: imageError.status },
+      );
+    }
+    return NextResponse.json({ error: "Falha no upload" }, { status: 500 });
   }
 }
